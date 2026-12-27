@@ -1,0 +1,42 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HesabyarAJK</title>
+<style>body{font-family:sans-serif;margin:0;background:#f3f8f6;color:#123}h1{background:#00695c;color:#fff;margin:0;padding:14px;font-size:18px}nav{display:flex;background:#004d40}nav button{flex:1;margin:0;border-radius:0;background:none;padding:10px 0}main{padding:10px}.c{background:#fff;border-radius:10px;padding:10px;margin-bottom:8px}input,select,textarea,button{font:inherit;width:100%;box-sizing:border-box;padding:9px;margin:4px 0;border:1px solid #9bb;border-radius:8px}button{background:#00796b;color:#fff;border:0}b{float:left}</style>
+<h1>حسابیار AJK — عباس جوهر</h1><nav id="nav"></nav><main id="m"></main>
+<script>
+const KEY='hesabyar',$=id=>document.getElementById(id);
+let D=JSON.parse(localStorage.getItem(KEY)||'{"banks":[],"people":[],"tx":[]}');
+const save=()=>localStorage.setItem(KEY,JSON.stringify(D));
+const E=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const T=n=>n.toLocaleString('fa-IR')+' تومان';
+const day=d=>new Date(d).toLocaleDateString('fa-IR-u-ca-persian');
+const norm=s=>String(s).replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\u200c/g,' ').replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[,٬]/g,'');
+const TYPES={income:'درآمد',expense:'هزینه',transfer:'انتقال بین بانک‌ها',pay:'پرداخت به شخص',get:'دریافت از شخص',credit:'خرید نسیه'};
+const bankBal=id=>D.tx.reduce((s,t)=>s+(t.to==id&&['income','transfer','get'].includes(t.type)?t.amount:0)-(t.from==id&&['expense','transfer','pay'].includes(t.type)?t.amount:0),D.banks.find(b=>b.id==id).start);
+const perBal=id=>D.tx.filter(t=>t.person==id).reduce((s,t)=>s+(t.type=='pay'?t.amount:-t.amount),D.people.find(p=>p.id==id).start||0);
+const F={banks:[['name','نام بانک'],['branch','شعبه (اختیاری)'],['card','شماره کارت (اختیاری)'],['sheba','شبا (اختیاری)'],['start','موجودی اولیه (تومان)']],people:[['name','نام شخص'],['phone','همراه (اختیاری)'],['address','آدرس (اختیاری)'],['start','طلب اولیه؛ برای بدهی عدد منفی'],['note','توضیحات']]};
+let tab='home';
+function go(t){tab=t;$('nav').innerHTML=[['home','خانه'],['banks','بانک‌ها'],['people','اشخاص'],['new','ثبت/فرمان'],['back','پشتیبان']].map(x=>`<button onclick="go('${x[0]}')">${x[1]}</button>`).join('');const m=$('m');
+if(tab=='home'){const bk=D.banks.reduce((s,b)=>s+bankBal(b.id),0),ps=D.people.map(p=>perBal(p.id)),r=ps.filter(x=>x>0).reduce((a,b)=>a+b,0),o=-ps.filter(x=>x<0).reduce((a,b)=>a+b,0);
+m.innerHTML=[['دارایی خالص',bk+r-o],['موجودی بانک‌ها',bk],['بستانکاری (طلب)',r],['بدهی',o]].map(x=>`<div class="c">${x[0]}<b>${T(x[1])}</b></div>`).join('')+'<h3>تراکنش‌ها</h3>'+D.tx.slice().reverse().map(t=>`<div class="c">${TYPES[t.type]}<b>${T(t.amount)}</b><br>${day(t.date)} — ${E([D.banks.find(b=>b.id==t.from)?.name,D.banks.find(b=>b.id==t.to)?.name,D.people.find(p=>p.id==t.person)?.name,t.note].filter(Boolean).join(' ، '))}<button onclick="del(${t.id})">حذف</button></div>`).join('')}
+else if(F[tab])m.innerHTML=`<button onclick="edit()">افزودن</button>`+D[tab].map(x=>`<div class="c" onclick="edit(${x.id})">${E(x.name)}<b>${T(tab=='banks'?bankBal(x.id):perBal(x.id))}</b></div>`).join('');
+else if(tab=='new'){const opt=(a,l)=>`<option value="">${l}</option>`+a.map(x=>`<option value="${x.id}">${E(x.name)}</option>`).join('');
+m.innerHTML=`<textarea id="cmd" placeholder="مثال: مبلغ بیست هزار تومان از حساب ملی برای عباس واریز کن"></textarea><button onclick="parse()">تشخیص فرمان</button><hr><select id="type">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><input id="amount" inputmode="numeric" placeholder="مبلغ (تومان)"><select id="from">${opt(D.banks,'از بانک')}</select><select id="to">${opt(D.banks,'به بانک')}</select><select id="person">${opt(D.people,'شخص')}</select><input id="note" placeholder="شرح"><button onclick="add()">تأیید و ثبت</button>`}
+else m.innerHTML=`<p>متن پشتیبان را کپی و در جای امن نگه دارید.</p><textarea id="bk" rows="8">${E(JSON.stringify(D))}</textarea><button onclick="$('bk').select();document.execCommand('copy')">کپی</button><button onclick="restore()">بازیابی از متن بالا</button>`}
+function edit(id){const k=tab,x=D[k].find(a=>a.id==id)||{};$('m').innerHTML=F[k].map(([f,l])=>`<input id="f_${f}" placeholder="${l}" value="${E(x[f])}">`).join('')+'<button id="ok">ذخیره</button>';
+$('ok').onclick=()=>{const o={id:x.id||Date.now()};F[k].forEach(([f])=>o[f]=$('f_'+f).value.trim());o.start=Number(norm(o.start||0));if(!o.name||!Number.isSafeInteger(o.start))return alert('نام یا مبلغ درست نیست');x.id?Object.assign(x,o):D[k].push(o);save();go(k)}}
+function words(s){const W={یک:1,دو:2,سه:3,چهار:4,پنج:5,شش:6,شیش:6,هفت:7,هشت:8,نه:9,ده:10,یازده:11,دوازده:12,سیزده:13,چهارده:14,پانزده:15,شانزده:16,هفده:17,هجده:18,نوزده:19,بیست:20,سی:30,چهل:40,پنجاه:50,شصت:60,هفتاد:70,هشتاد:80,نود:90,صد:100,یکصد:100,دویست:200,سیصد:300,چهارصد:400,پانصد:500,ششصد:600,هفتصد:700,هشتصد:800,نهصد:900},M={هزار:1e3,میلیون:1e6,میلیارد:1e9};
+let runs=[],tot=0,cur=0,on=false;for(const w of s.split(/\s+/).concat('.')){if(/^\d+$/.test(w)){cur+=+w;on=true}else if(w in W){cur+=W[w];on=true}else if(w in M){tot+=(cur||1)*M[w];cur=0;on=true}else if(w=='و'&&on)continue;else{if(on)runs.push([tot+cur,w=='تومان']);tot=cur=0;on=false}}
+return (runs.find(r=>r[1])||runs.sort((a,b)=>b[0]-a[0])[0]||[''])[0]}
+function parse(){const s=norm($('cmd').value),find=a=>a.map(x=>({x,i:s.indexOf(norm(x.name))})).filter(h=>h.i>=0).sort((a,b)=>a.i-b.i);
+const bs=find(D.banks),p=find(D.people)[0],src=bs.find(h=>/از\s+(حساب\s+)?(بانک\s+)?$/.test(s.slice(0,h.i))),dst=bs.find(h=>h!=src);
+const type=/نسیه/.test(s)?'credit':p&&/دریافت|گرفتم/.test(s)?'get':p&&/پرداخت|واریز|انتقال/.test(s)?'pay':bs.length>1?'transfer':/درآمد|دریافت/.test(s)?'income':'expense';
+$('type').value=type;$('amount').value=words(s);$('person').value=p?p.x.id:'';$('note').value=$('cmd').value;
+$('from').value=src?src.x.id:'';$('to').value=type=='income'||type=='get'?(bs[0]?.x.id||''):dst?dst.x.id:''}
+function add(){const t={id:Date.now(),date:Date.now(),type:$('type').value,amount:Number(norm($('amount').value)),from:$('from').value,to:$('to').value,person:$('person').value,note:$('note').value};
+const need={income:['to'],expense:['from'],transfer:['from','to'],pay:['from','person'],get:['to','person'],credit:['person']}[t.type];
+if(!Number.isSafeInteger(t.amount)||t.amount<=0||need.some(k=>!t[k])||t.type=='transfer'&&t.from==t.to)return alert('مبلغ، بانک یا شخص را کامل کنید');
+if(need.includes('from')&&bankBal(t.from)<t.amount&&!confirm('موجودی کافی نیست. ثبت شود؟'))return;
+if(!confirm(TYPES[t.type]+' '+T(t.amount)+' ثبت شود؟'))return;D.tx.push(t);save();go('home')}
+function del(id){if(confirm('حذف شود؟')){D.tx=D.tx.filter(t=>t.id!=id);save();go('home')}}
+function restore(){try{const n=JSON.parse($('bk').value);if(!n.banks||!n.people||!n.tx)throw 0;if(confirm('اطلاعات فعلی جایگزین شود؟')){D=n;save();go('home')}}catch(e){alert('متن پشتیبان معتبر نیست')}}
+go('home');
+</script></html>
