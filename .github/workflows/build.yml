@@ -25,6 +25,19 @@ jobs:
         run: |
           mkdir -p app/src/main/assets app/src/main/java/ir/ajk/hesabyar app/src/main/res/drawable
           cp index.html app/src/main/assets/
+          cat > voice.js <<'X'
+          <script>
+          const go0=go;go=t=>{go0(t);if(t=='new'){const b=document.createElement('button');b.id='mic';b.textContent='🎤 فرمان صوتی آفلاین';b.onclick=()=>Voice.toggle();$('cmd').before(b)}};
+          function voiceState(s){if($('mic'))$('mic').textContent=s}
+          function voiceText(t){if($('cmd')){$('cmd').value=t;parse()}}
+          </script>
+          X
+          cat voice.js >> app/src/main/assets/index.html
+          F=vosk-model-small-fa-0.5
+          curl -fL --retry 3 -o m.zip https://alphacephei.com/vosk/models/$F.zip || curl -fL --retry 3 -o m.zip https://huggingface.co/rhasspy/vosk-models/resolve/main/fa/$F.zip
+          unzip -q m.zip
+          mv $F app/src/main/assets/model-fa
+          echo "fa-0.5" > app/src/main/assets/model-fa/uuid
           cat > settings.gradle <<'X'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
@@ -38,9 +51,15 @@ jobs:
             defaultConfig { applicationId 'ir.ajk.hesabyar'; minSdk 26; targetSdk 34; versionCode ${{ github.run_number }}; versionName '0.${{ github.run_number }}' }
             signingConfigs { debug { storeFile file('../app.keystore'); storePassword 'hesabyar'; keyAlias 'ajk'; keyPassword 'hesabyar' } }
           }
+          android.defaultConfig.ndk.abiFilters 'arm64-v8a'
+          dependencies {
+            implementation 'net.java.dev.jna:jna:5.13.0@aar'
+            implementation 'com.alphacephei:vosk-android:0.3.47'
+          }
           X
           cat > app/src/main/AndroidManifest.xml <<'X'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
             <application android:label="HesabyarAJK" android:icon="@drawable/icon" android:allowBackup="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -53,16 +72,49 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.webkit.*;
-          public class MainActivity extends Activity {
+          import org.json.JSONObject;
+          import org.vosk.Model;
+          import org.vosk.Recognizer;
+          import org.vosk.android.*;
+          public class MainActivity extends Activity implements RecognitionListener {
+            WebView w; Model model; SpeechService mic; String text = "";
             protected void onCreate(Bundle b) {
               super.onCreate(b);
-              WebView w = new WebView(this);
+              w = new WebView(this);
               w.getSettings().setJavaScriptEnabled(true);
               w.getSettings().setDomStorageEnabled(true);
               w.setWebChromeClient(new WebChromeClient());
+              w.addJavascriptInterface(this, "Voice");
               w.loadUrl("file:///android_asset/index.html");
               setContentView(w);
+              StorageService.unpack(this, "model-fa", "model", m -> model = m, e -> js("alert", "خطا در مدل صوتی: " + e.getMessage()));
             }
+            void js(String f, String v) { w.evaluateJavascript(f + "(" + JSONObject.quote(v) + ")", null); }
+            @JavascriptInterface public void toggle() { runOnUiThread(this::listen); }
+            void listen() {
+              if (mic != null) { mic.stop(); return; }
+              if (checkSelfPermission("android.permission.RECORD_AUDIO") != 0) { requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, 1); return; }
+              if (model == null) { js("alert", "مدل صوتی در حال آماده‌سازی است؛ کمی بعد دوباره بزنید"); return; }
+              try {
+                text = "";
+                mic = new SpeechService(new Recognizer(model, 16000f), 16000f);
+                mic.startListening(this);
+                js("voiceState", "⏹ در حال شنیدن… برای پایان بزنید");
+              } catch (Exception e) { end(); js("alert", "خطای میکروفون: " + e.getMessage()); }
+            }
+            void add(String json) {
+              try { text = (text + " " + new JSONObject(json).getString("text")).trim(); } catch (Exception e) {}
+            }
+            void end() {
+              if (mic != null) { mic.shutdown(); mic = null; }
+              js("voiceState", "🎤 فرمان صوتی آفلاین");
+            }
+            public void onPartialResult(String s) {}
+            public void onResult(String s) { add(s); }
+            public void onFinalResult(String s) { add(s); end(); if (!text.isEmpty()) js("voiceText", text); }
+            public void onError(Exception e) { end(); js("alert", "خطا: " + e.getMessage()); }
+            public void onTimeout() { end(); }
+            protected void onPause() { super.onPause(); if (mic != null) mic.stop(); }
           }
           X
           cat > app/src/main/res/drawable/icon.xml <<'X'
