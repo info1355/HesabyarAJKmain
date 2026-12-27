@@ -1,0 +1,80 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.7'}
+      - name: Signing key (created once)
+        run: |
+          if [ ! -f app.keystore ]; then
+            keytool -genkeypair -keystore app.keystore -storepass hesabyar -keypass hesabyar -alias ajk -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AJK"
+            git config user.name bot; git config user.email bot@users.noreply.github.com
+            git add app.keystore; git commit -m "signing key"; git push
+          fi
+      - name: Create Android project
+        run: |
+          mkdir -p app/src/main/assets app/src/main/java/ir/ajk/hesabyar app/src/main/res/drawable
+          cp index.html app/src/main/assets/
+          cat > settings.gradle <<'X'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          X
+          cat > app/build.gradle <<'X'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'ir.ajk.hesabyar'
+            compileSdk 34
+            defaultConfig { applicationId 'ir.ajk.hesabyar'; minSdk 26; targetSdk 34; versionCode ${{ github.run_number }}; versionName '0.${{ github.run_number }}' }
+            signingConfigs { debug { storeFile file('../app.keystore'); storePassword 'hesabyar'; keyAlias 'ajk'; keyPassword 'hesabyar' } }
+          }
+          X
+          cat > app/src/main/AndroidManifest.xml <<'X'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="HesabyarAJK" android:icon="@drawable/icon" android:allowBackup="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          X
+          cat > app/src/main/java/ir/ajk/hesabyar/MainActivity.java <<'X'
+          package ir.ajk.hesabyar;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.*;
+          public class MainActivity extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              WebView w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.setWebChromeClient(new WebChromeClient());
+              w.loadUrl("file:///android_asset/index.html");
+              setContentView(w);
+            }
+          }
+          X
+          cat > app/src/main/res/drawable/icon.xml <<'X'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#00796B" android:pathData="M0,0H108V108H0Z"/>
+            <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:pathData="M18,70L28,38L38,70M22,59H34M60,38V62C60,73 45,73 45,63M70,38V70M88,38L70,55L88,70"/>
+          </vector>
+          X
+      - run: gradle assembleDebug
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk HesabyarAJK.apk
+          gh release create v${{ github.run_number }} HesabyarAJK.apk --title "HesabyarAJK ${{ github.run_number }}" --notes "APK"
